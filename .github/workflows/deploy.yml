@@ -8,6 +8,9 @@ on:
     branches:
       - '*'
 
+env:
+  NOTEBOOK: reactor_physics_one_neutron_at_a_time.ipynb
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -20,11 +23,37 @@ jobs:
           python-version: '3.11'
       - name: Install the dependencies
         run: |
-          python -m pip install -r requirements.txt
+          python -m pip install -r requirements.txt numpy matplotlib
+
+      # build_notebook.py is the source of truth for the notebook.
+      - name: Check the notebook runs (with solutions) and is up to date
+        run: |
+          python build_notebook.py --test
+          python build_notebook.py
+          git diff --exit-code content/ || (echo "::error::content/ is out of date: run 'python build_notebook.py' and commit" && exit 1)
+
       - name: Build the JupyterLite site
         run: |
-          cp README.md content
           jupyter lite build --contents content --output-dir dist
+
+      # Site root opens the notebook directly (instead of the JupyterLab file browser).
+      - name: Landing redirect
+        run: |
+          cat > dist/index.html <<EOF
+          <!DOCTYPE html>
+          <html><head><meta charset="utf-8">
+          <title>Reactor physics, one neutron at a time</title>
+          <meta http-equiv="refresh" content="0; url=notebooks/index.html?path=${NOTEBOOK}">
+          </head><body>
+          <p>Loading the notebook... If nothing happens, <a href="notebooks/index.html?path=${NOTEBOOK}">open it here</a>.</p>
+          </body></html>
+          EOF
+
+      # Backup route: notebook + data as a zip, linked from README.md.
+      - name: Zip notebook and data
+        run: |
+          cd content && zip -r ../dist/reactor-physics-workshop.zip "$NOTEBOOK" data
+
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v3
         with:
